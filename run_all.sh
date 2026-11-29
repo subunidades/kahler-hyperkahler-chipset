@@ -11,3 +11,4 @@ python -W ignore stage3b_layout.py
 python -W ignore stage3c_readout.py
 python -u -W ignore stage4_extract.py
 python -W ignore stage5_circuit.py
+python -W ignore stage5b_check.py

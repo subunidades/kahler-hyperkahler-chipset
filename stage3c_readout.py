@@ -13,8 +13,10 @@ import stage3_layout as s3
 from stage3_layout import H, R, W, plen, rounded
 from chipset import B
 
-Y_F, PAIR, COUPLED = 9000., 16., 1300.       # readout line y, centre distance of gap-coupled lines, coupled run (um)
-Y_RUN = 8434.                                 # resonator run level; the filter sits PAIR above it
+Y_F, PAIR = 9000., 16.                        # readout line y, centre distance of the gap-coupled lines (no ground wall)
+RUN = {"K0": 1820., "K1": 1940.}             # filter run beside the readout line (um), sized from the Stage 5b measurement
+XA, PAIR_R, LC = 3000., 28., 100.             # where the filter leaves the line; centre distance to the resonator (ground wall between); resonator run (um)
+Y_RUN = 8434.                                 # resonator run level
 
 
 def add_filters(L, P, specs, names, rs):
@@ -25,22 +27,22 @@ def add_filters(L, P, specs, names, rs):
     zones = []
     v = 2.99792458e8 / math.sqrt(B("eps_eff"))
     for (name, wpf, target, X0), side in zip(specs, ("L", "R")):
-        Lg, X, Lc = s3.solve_resonator(wpf, target, X0)
+        Lg, X, Lc = s3.solve_resonator(wpf, target, X0, LC)
         sp = L.cpw(wpf(Lg, X, Lc), f"{name}:res", start="open", end="short")
         L.lengths[f"{name} resonator"] = (plen(sp), target)
         xend = sp[-1][0] if side == "L" else W - sp[-1][0]                 # work in left-side coordinates
-        xa, yc = 2800., Y_F - PAIR
+        xa, yc = XA, Y_F - PAIR
         ftarget = v / (4 * rs[name]["f_res_GHz"] * 1e9) * 1e6                # quarter wave at the resonator frequency
-        pts = lambda xL: [(xa - COUPLED, yc), (xa, yc), (xa, 8650.), (xL, 8650.), (xL, Y_RUN + PAIR), (xend, Y_RUN + PAIR)]
+        pts = lambda xL: [(xa - RUN[name], yc), (xa, yc), (xa, 8650.), (xL, 8650.), (xL, Y_RUN + PAIR_R), (xend, Y_RUN + PAIR_R)]
         xL = brentq(lambda x: plen(rounded(pts(x), R["bend_r"])) - ftarget, 800., xa - 120.)
         P_ = pts(xL) if side == "L" else [(W - x, y) for x, y in pts(xL)]
         sp = L.cpw(P_, f"{name}:filt", start="open", end="short")
         L.lengths[f"{name} filter"] = (plen(sp), ftarget)
-        L.coupled |= {frozenset((f"{name}:filt", "FEED:line")), frozenset((f"{name}:filt", f"{name}:res"))}
-        zones.append((xa - COUPLED, xa) if side == "L" else (W - xa, W - xa + COUPLED))
+        L.coupled |= {frozenset((f"{name}:filt", "FEED:line"))}
+        zones.append((xa - RUN[name], xa) if side == "L" else (W - xa, W - xa + RUN[name]))
     # ground straps along the readout line: wider ones where the filter lies next to it
     for x in np.arange(900., W - 800., 700.):
-        if min(abs(x - 2800.), abs(x - (W - 2800.))) < 120:
+        if min(abs(x - XA), abs(x - (W - XA))) < 120:
             continue                                   # a filter leaves the line here
         if any(z0 - 40 < x < z1 + 40 for z0, z1 in zones):
             L.strap((x, Y_F - PAIR / 2), (0, 1), 27.)

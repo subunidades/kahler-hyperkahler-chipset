@@ -307,16 +307,16 @@ def drc(L, targets):
 
 
 # ---------------------------------------------------------------- shared readout chain
-def solve_resonator(wp_fn, target, X0):
+def solve_resonator(wp_fn, target, X0, Lc0=300.):
     """Match the target length with the serpentine leg length; if the route is still too long, shrink the
     riser offset X, and as a last resort the coupling run Lc (minimum 100 um). Returns (Lg, X, Lc)."""
     f = lambda Lg, X, Lc: plen(rounded(wp_fn(Lg, X, Lc), R["bend_r"])) - target
     Lmin = 115.
-    if f(Lmin, X0, 300.) <= 0:
-        return brentq(lambda v: f(v, X0, 300.), Lmin, 2000.), X0, 300.
-    if f(Lmin, 20., 300.) <= 0:
-        return Lmin, brentq(lambda v: f(Lmin, v, 300.), 20., X0), 300.
-    return Lmin, 20., brentq(lambda v: f(Lmin, 20., v), 100., 300.)
+    if f(Lmin, X0, Lc0) <= 0:
+        return brentq(lambda v: f(v, X0, Lc0), Lmin, 2000.), X0, Lc0
+    if f(Lmin, 20., Lc0) <= 0:
+        return Lmin, brentq(lambda v: f(Lmin, v, Lc0), 20., X0), Lc0
+    return Lmin, 20., brentq(lambda v: f(Lmin, 20., v), 100., Lc0)
 
 
 def readout_chain(L, tag, res_specs, filter_len_um):
