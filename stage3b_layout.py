@@ -64,7 +64,7 @@ def _junctions(P):
 def build_kahler(P, tune=None):
     L = Layout2("KAHLER_DIE_V2")
     t = dict(D=480., aqR=60., aqU=170., aqD=30., aqL=30., pad_cp=70., head_qc=None, head_qq=None, gap_qq=10., lq_K0=None, lq_K1=None,
-             len_K0=1., len_K1=1., clear=40.)
+             len_K0=1., len_K1=1., clear=40., readout="shared")
     t.update(TUNED_K); t.update(tune or {}); L.tune = t
     tr, (c1, c2) = _junctions(P)
     s1, s2 = tr["side1_nm"] / 1000, tr["side2_nm"] / 1000
@@ -98,10 +98,14 @@ def build_kahler(P, tune=None):
     specs = []
     for n, xq, sgn in (("K0", xK0, 1), ("K1", xK1, -1)):
         r = rs[n]; lqr = t[f"lq_{n}"] or r["C_qr_fF"] / CPL; x = xq - sgn * 21.
-        wpf = (lambda x_, lq, sg: (lambda Lg, X, Lc=300.: [(x_, y0 + aU - lq), (x_, 6200.)] + serp(x_, 6200., Lg, sg, Lc)))(x, lqr, sgn)
+        wpf = (lambda x_, lq, sg: (lambda Lg, X, Lc=300.: [(x_, y0 + aU - lq), (x_, 6200.)] + serp(x_, 6200., Lg, sg, Lc, 8434. if t["readout"] == "pf" else None)))(x, lqr, sgn)
         specs.append((n, wpf, r["length_mm"] * 1e3 * t[f"len_{n}"], 0.))
     fl = 2.99792458e8 / (2 * np.mean([rs[k]["f_res_GHz"] for k in rs if k.startswith("K")]) * 1e9 * math.sqrt(B("eps_eff"))) * 1e6
-    s3.readout_chain(L, "K", specs, fl)
+    if t["readout"] == "pf":
+        import stage3c_readout as pf
+        pf.add_filters(L, P, specs, ["K0", "K1"], rs)
+    else:
+        s3.readout_chain(L, "K", specs, fl)
     s3.marks_and_label(L, "KAHLER DIE V2 (generic rules)")
     L.win = {"K0": (xK0 + 100, 5150, 1152, 960), "CP": (xc, 5150, 1152, 864), "K1": (xK1 - 100, 5150, 1152, 960)}
     L.info = {"coupling_head_um": {"qubit_coupler": hq, "qubit_qubit": hd}}

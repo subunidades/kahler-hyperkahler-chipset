@@ -40,13 +40,13 @@ A Codespace is a computer in the cloud that opens VS Code in your browser. You n
 
        bash run_all.sh
 
-   It runs nine Python files in order. `stage4_extract.py` takes about 4 to 6 minutes; the rest take a few minutes in total. Run it this way rather than file by file, because `stage3_layout.py` needs the file `stage2_targets.json` that `stage2_quantization.py` writes.
-6. **Check it worked.** A healthy run prints 146 lines containing `PASS` and none containing `FAIL`. It also prints 6 lines containing `NOT MET` at the very end. These are the Stage 5 readout-filter findings (see Stage 5 results below), not errors. To count them:
+   It runs ten Python files in order. `stage4_extract.py` takes about 4 to 6 minutes; the rest take a few minutes in total. Run it this way rather than file by file, because `stage3_layout.py` needs the file `stage2_targets.json` that `stage2_quantization.py` writes.
+6. **Check it worked.** A healthy run prints 161 lines containing `PASS` and none containing `FAIL`. It also prints 6 lines containing `NOT MET` at the very end. These are the Stage 5 readout-filter findings (see Stage 5 results below), not errors. To count them:
 
        bash run_all.sh | grep -c FAIL
 
    This should print `0`.
-7. **Get the results.** The run creates these files in the repository folder: `chipset_spec.json`, `stage1_budget.json`, `stage2_targets.json`, `stage3_layout_report.json`, `stage3b_layout_report.json`, `stage4_v2_extracted.json`, `stage4_v2_K.json`, `stage4_v2_H.json`, `stage5_circuit.json`, the layout files `kahler_die.gds` and `hyperkahler_die.gds` (first floorplan) and `kahler_die_v2.gds`, `hyperkahler_die_v2.gds`, `kahler_die_v2_stage4.gds`, `hyperkahler_die_v2_stage4.gds` (compact layout), and `.png` previews. `stage4_ckpt_*.json` are progress files and can be ignored. Click a `.png` in the Explorer panel on the left to view it. To download a file, right-click it and choose **Download**. To open a `.gds` file you need a layout viewer such as KLayout (free), on your own computer.
+7. **Get the results.** The run creates these files in the repository folder: `chipset_spec.json`, `stage1_budget.json`, `stage2_targets.json`, `stage3_layout_report.json`, `stage3b_layout_report.json`, `stage4_v2_extracted.json`, `stage4_v2_K.json`, `stage4_v2_H.json`, `stage5_circuit.json`, `stage3c_layout_report.json`, `kahler_die_v3.gds` (per-resonator filters), the layout files `kahler_die.gds` and `hyperkahler_die.gds` (first floorplan) and `kahler_die_v2.gds`, `hyperkahler_die_v2.gds`, `kahler_die_v2_stage4.gds`, `hyperkahler_die_v2_stage4.gds` (compact layout), and `.png` previews. `stage4_ckpt_*.json` are progress files and can be ignored. Click a `.png` in the Explorer panel on the left to view it. To download a file, right-click it and choose **Download**. To open a `.gds` file you need a layout viewer such as KLayout (free), on your own computer.
 8. **Save your results (optional).** In the terminal run:
 
        git add -A
@@ -83,6 +83,7 @@ To run one file only: `python chipset.py`, `python stage1_budget.py`, `python st
 | `stage3_layout.py` | **Stage 3.** Parametric layout of both dies from the Stage 2 targets: Xmon-style islands, SQUID junctions (two junction layers), coupling capacitors, flux and drive lines, side-coupled λ/4 readout resonators, a shared Purcell-filter hairpin, launchers, airbridges, alignment marks. Runs 29 design-rule checks under assumed rules. Writes `kahler_die.gds`, `hyperkahler_die.gds`, PNG previews and `stage3_layout_report.json`. |
 | `stage4_extract.py` | **Stage 4.** Built-in quasi-static capacitance solver (validated on a square plate), extraction of island, coupling and qubit-resonator capacitances in windows around each element, tuning of coupling-head widths and resonator couplings, resonator loading correction, design-rule re-check. Writes `stage4_extracted.json`, `stage4_K.json`, `stage4_H.json`, `kahler_die_stage4.gds` and `hyperkahler_die_stage4.gds`. |
 | `stage3b_layout.py` | **Stage 3b.** Compact re-layout of both dies from the Stage 2 targets, with the tuned values from Stage 4 built in (`TUNED_K`, `TUNED_H`). Same design-rule checks as Stage 3. Writes `kahler_die_v2.gds`, `hyperkahler_die_v2.gds`, previews and `stage3b_layout_report.json`. |
+| `stage3c_readout.py` | **Stage 5b, step 1.** Draws a separate quarter-wave Purcell filter for each readout resonator of the Kähler die, gap-coupled to a straight readout line (no ground wall between them), and runs the design-rule checks. Writes `kahler_die_v3.gds`, `stage3c_layout_report.json`. |
 | `stage5_circuit.py` | **Stage 5.** Re-runs the circuit model with the extracted capacitances (charging energies, anharmonicity, couplings, coupler frequencies, residual ZZ, gate errors) and checks the readout filter (centre frequency, filter-to-line coupling extracted from the layout, filter Q and bandwidth, whether the resonators fit inside it). Writes `stage5_circuit.json`. |
 | `run_all.sh` | Runs all nine in order (installs requirements first if missing). |
 | `requirements.txt` | qiskit >=1.3,<3 (tested on 1.3.0 and 2.6.2), qiskit-algorithms 0.4.0, numpy, scipy, plus gdstk, shapely and matplotlib for Stage 3. |
@@ -99,7 +100,7 @@ To run one file only: `python chipset.py`, `python stage1_budget.py`, `python st
 | 3b | Compact re-layout of both dies (`stage3b_layout.py`) | Done, 29/29 checks pass |
 | 4 | Capacitance extraction and tuning (`stage4_extract.py`, built-in solver) | Done: every capacitance within 3.2% of the Stage 2 targets |
 | 5 | Circuit re-simulation with extracted capacitances, readout filter check (`stage5_circuit.py`) | Circuit part passes; the readout filter is NOT MET |
-| 5b | Redesign of the readout filter chain | Next |
+| 5b | Redesign of the readout filter chain: one filter per resonator (`stage3c_readout.py`) | Step 1 done for the Kähler die (geometry drawn, 15 checks pass); electrical check next |
 | 6 | Full-chip and package level (box modes, launchers, dicing) | Not started |
 | 7 | Foundry swap (J_c, spread, stack, DRC deck) and tapeout package | Needs a foundry |
 

@@ -263,7 +263,7 @@ def drc(L, targets):
     worst = 1e9; viol = []
     for a in range(len(names)):
         for b in range(a + 1, len(names)):
-            if group(names[a]) == group(names[b]):
+            if group(names[a]) == group(names[b]) or frozenset((names[a], names[b])) in getattr(L, "coupled", set()):
                 continue
             d = L.net_u[names[a]].distance(L.net_u[names[b]])
             worst = min(worst, d)
@@ -340,10 +340,10 @@ def readout_chain(L, tag, res_specs, filter_len_um):
     return xB
 
 
-def serp(x, y1, Lg, sgn, Lc=300.):
+def serp(x, y1, Lg, sgn, Lc=300., yr=None):
     """Three-leg serpentine tail after the riser point (x, y1): legs toward -sgn*x, then riser to the run."""
-    xe = x - sgn * Lg
-    return [(xe, y1), (xe, y1 + 100), (x, y1 + 100), (x, y1 + 200), (xe, y1 + 200), (xe, Y_R), (xe + sgn * Lc, Y_R)]
+    xe = x - sgn * Lg; Y = yr or Y_R
+    return [(xe, y1), (xe, y1 + 100), (x, y1 + 100), (x, y1 + 200), (xe, y1 + 200), (xe, Y), (xe + sgn * Lc, Y)]
 
 
 def fmt_targets():
