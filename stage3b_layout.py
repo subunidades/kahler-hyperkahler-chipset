@@ -116,7 +116,7 @@ def build_kahler(P, tune=None):
 def build_hyper(P, tune=None):
     L = Layout2("HYPERKAHLER_DIE_V2")
     t = dict(D=320., dy=270., aR=50., aU=30., aL0=190., aL1=190., aD=35., aH2=50., aH2U=330., aH2D=150., pad_h2=50., head_h=6., head_h01=6., gap01=10., gap_h02=10., gap_h12=10.,
-             lq_H0=None, lq_H1=None, lq_H2=None, len_H0=1., len_H1=1., len_H2=1., clear=40.)
+             lq_H0=None, lq_H1=None, lq_H2=None, len_H0=1., len_H1=1., len_H2=1., clear=40., readout="shared")
     t.update(TUNED_H); t.update(tune or {}); L.tune = t
     tr = P["transmons"]["hyperkahler_die"]; s1, s2 = tr["side1_nm"] / 1000, tr["side2_nm"] / 1000
     cc, rs = P["capacitance"]["coupling_fF"], P["capacitance"]["resonators"]
@@ -158,19 +158,24 @@ def build_hyper(P, tune=None):
         L.cpw(wp, f"{name}:line", end=end); L.strap_line(wp)
     # readout resonators: H0 and H1 along the upper side of their outer arms, H2 along its top arm
     specs = []
+    yrr = 8434. if t["readout"] == "pf" else None
 
     def mk(x_, sg, lq, aLn):
         def wp(Lg, X, Lc=300.):
             xr = x_ - sg * (aLn + X)
-            return [(x_ - sg * (aLn - lq), y0 + 21.), (xr, y0 + 21.), (xr, 6500.)] + serp(xr, 6500., Lg, sg, Lc)
+            return [(x_ - sg * (aLn - lq), y0 + 21.), (xr, y0 + 21.), (xr, 6500.)] + serp(xr, 6500., Lg, sg, Lc, yrr)
         return wp
     for n, x_, sg, aLn in (("H0", xH0, 1, aL0), ("H1", xH1, -1, aL1)):
         specs.append((n, mk(x_, sg, t[f"lq_{n}"] or rs[n]["C_qr_fF"] / CPL, aLn), rs[n]["length_mm"] * 1e3 * t[f"len_{n}"], 290.))
     lq2 = t["lq_H2"] or rs["H2"]["C_qr_fF"] / CPL
-    specs.append(("H2", lambda Lg, X, Lc=300.: [(xc + 21., y2 + aH2U - lq2), (xc + 21., 6800.)] + serp(xc + 21., 6800., Lg, -1, Lc),
+    specs.append(("H2", lambda Lg, X, Lc=300.: [(xc + 21., y2 + aH2U - lq2), (xc + 21., 6800.)] + serp(xc + 21., 6800., Lg, -1, Lc, yrr),
                   rs["H2"]["length_mm"] * 1e3 * t["len_H2"], 0.))
     fl = 2.99792458e8 / (2 * np.mean([rs[k]["f_res_GHz"] for k in rs if k.startswith("H")]) * 1e9 * math.sqrt(B("eps_eff"))) * 1e6
-    s3.readout_chain(L, "H", specs, fl)
+    if t["readout"] == "pf":
+        import stage3c_readout as pf
+        pf.add_filters_hk(L, P, specs, rs)
+    else:
+        s3.readout_chain(L, "H", specs, fl)
     s3.marks_and_label(L, "HYPERKAHLER DIE V2 (generic rules)")
     L.win = {"H0": (xH0 - 100, 4750, 1152, 960), "H1": (xH1 + 100, 4750, 1152, 960), "H2": (xc, 5000, 864, 960), "HE": (xc + 40, y0, 384, 192)}
     L.info = {"coupling_head_um": hh}

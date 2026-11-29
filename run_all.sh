@@ -9,6 +9,7 @@ python -W ignore stage2_quantization.py
 python -W ignore stage3_layout.py
 python -W ignore stage3b_layout.py
 python -W ignore stage3c_readout.py
+python -W ignore stage3c_readout.py H
 python -u -W ignore stage4_extract.py
 python -W ignore stage5_circuit.py
 python -W ignore stage5b_check.py
