@@ -17,6 +17,7 @@ from qiskit.circuit.library import XXPlusYYGate
 from qiskit.quantum_info import Operator
 from scipy.linalg import expm
 from scipy.optimize import brentq
+from scipy.special import erfc
 from shapely.ops import nearest_points
 import chipset as cs
 import stage2_quantization as q2
@@ -159,57 +160,41 @@ def part_hyper(P, Hh, S1):
 
 
 # ---------------------------------------------------------------- Part B
-def gap_capacitance(L, a, b):
-    pa, pb = nearest_points(L.net_u[a], L.net_u[b])
-    cx, cy = (pa.x + pb.x) / 2, (pa.y + pb.y) / 2
-    r = s4.extract(L, s4.make_window(cx, cy, 384, 192))
-    return s4.cell(r, a, b), pa.distance(pb)
-
-
-def part_readout(P, tag, L, res_names, Qassumed):
-    Z0, v, Cl = s4.cpw_line()
+def part_readout_pf(P):
+    """Readout with one Purcell filter per resonator, using the filter Q and resonator decay rate measured
+    on the drawn layout (stage5b_check.json): dispersive shift, readout error and Purcell limit."""
+    chk = json.load(open("stage5b_check.json"))
     rs = P["capacitance"]["resonators"]
-    lenF = L.lengths["Purcell filter"][0] * 1e-6
-    fF = v / (2 * lenF) / 1e9
-    fr = {n: rs[n]["f_res_GHz"] for n in res_names}
-    Cr = Cl * lenF / 2
-    print(f"{tag} die: Purcell filter {lenF * 1e3:.2f} mm -> centre {fF:.3f} GHz; resonators {', '.join(f'{n} {f:.2f}' for n, f in fr.items())} GHz")
-    cin, gin = gap_capacitance(L, "IN:line", "FIL:line"); cout, gout = gap_capacitance(L, "OUT:line", "FIL:line")
-    w = 2 * math.pi * fF * 1e9
-    qe = lambda c: Cr / (w * (c * 1e-15) ** 2 * Z0)
-    Ql = 1 / (1 / qe(cin) + 1 / qe(cout))
-    Cneed = math.sqrt(Cr / (w * 2 * Qassumed * Z0)) * 1e15
-    print(f" end-gap coupling capacitors (extracted): input {cin:.2f} fF ({gin:.0f} um gap), output {cout:.2f} fF ({gout:.0f} um gap)")
-    print(f" loaded filter Q = {Ql:.0f}, bandwidth {fF * 1e3 / Ql:.2f} MHz; Stage 1 assumed Q = {Qassumed} ({fF * 1e3 / Qassumed:.0f} MHz); a Q of {Qassumed} needs about {Cneed:.0f} fF per end")
-    print(f" filter centre within 1% of the mean resonator frequency: {ok(abs(fF / np.mean(list(fr.values())) - 1) < 0.01)}")
-    print(f" extracted filter coupling within a factor of 2 of what Q = {Qassumed} needs: {MARK(0.5 < cin / Cneed < 2 and 0.5 < cout / Cneed < 2)}")
-    half = fF * 1e3 / (2 * Qassumed)
-    off = {n: abs(f - fF) * 1e3 for n, f in fr.items()}
-    print(f" distance of each resonator from the filter centre (MHz): {', '.join(f'{n} {o:.0f}' for n, o in off.items())}; half-bandwidth at Q = {Qassumed} is {half:.0f} MHz")
-    inside = all(o < half for o in off.values())
-    print(f" every resonator inside the Q = {Qassumed} filter band: {MARK(inside)}")
-    span = max(off.values())
-    Qcover = fF * 1e3 / (2 * span)
-    q = P["capacitance"]["resonators"]
-    print(f" a single filter covering them all needs Q below {Qcover:.1f}; Purcell limits at that Q (Stage 1 formula, bare limit about 36 us):")
-    worst = 1e9
-    for n in res_names:
-        fq = {"K0": 4.85, "K1": 4.45, "H0": 4.15, "H1": 4.70, "H2": 5.25}[n]
-        D = fq - fr[n]; kap = 2 * math.pi * 1.51e6
-        gam = kap * (0.1 / abs(D)) ** 2 * (fq / fr[n]) * fr[n] / (2 * Qcover * abs(D))
-        t1 = 1e6 / gam; worst = min(worst, t1)
-    print(f"  worst qubit: T1 limit {worst:.0f} us (needs more than 5 x T1 = {5 * B('T1_us'):.0f} us): {MARK(worst > 5 * B('T1_us'))}")
-    return {"filter_centre_GHz": fF, "Cin_fF": cin, "Cout_fF": cout, "Q_loaded": Ql, "Q_needed_C_fF": Cneed,
-            "inside_band": inside, "Q_to_cover": Qcover, "worst_T1_cover_us": worst}
+    fq = {"K0": 4.85, "K1": 4.45, "H0": 4.15, "H1": 4.70, "H2": 5.25}
+    g, al = B("g_qr_MHz") * 1e-3, cs.ALPHA * 1e-3
+    print(f"Readout with one Purcell filter per resonator (g_qr = {B('g_qr_MHz')} MHz; filter Q and decay rate measured on the layout)")
+    out = {}
+    for die, names in (("Kähler", ["K0", "K1"]), ("Hyperkähler", ["H0", "H1", "H2"])):
+        worst_err, worst_t1 = 0.0, 1e9
+        for n in names:
+            fr = rs[n]["f_res_GHz"]; D = fq[n] - fr
+            chi = g ** 2 / D * al / (D + al)
+            kap, Q = chk[n]["kappa_MHz"], chk[n]["Q_filter"]
+            k_rad, chi_rad = kap * 1e6 * 2 * math.pi, abs(chi) * 1e9 * 2 * math.pi
+            nbar = B("nbar_frac") * D ** 2 / (4 * g ** 2)
+            dalpha2 = 4 * chi_rad ** 2 * nbar / (k_rad ** 2 / 4 + chi_rad ** 2)
+            tau = max(B("t_readout_ns") * 1e-9 - 2 / k_rad, 0)
+            snr = math.sqrt(2 * B("eta") * k_rad * tau * dalpha2)
+            err = 0.5 * erfc(snr / (2 * math.sqrt(2))) + B("t_readout_ns") * 1e-9 / (2 * B("T1_us") * 1e-6)
+            gam = k_rad * (g / D) ** 2 * (fq[n] / fr) * fr / (2 * Q * abs(D))
+            t1 = 1e6 / gam
+            worst_err, worst_t1 = max(worst_err, err), min(worst_t1, t1)
+            out[n] = {"chi_MHz": abs(chi) * 1e3, "kappa_MHz": kap, "Q_filter": Q, "snr": snr, "readout_error": err, "purcell_T1_us": t1}
+            print(f" {n}: chi {abs(chi) * 1e3:.2f} MHz, kappa {kap:.1f} MHz, filter Q {Q:.0f} | SNR {snr:.1f}, readout error {err:.1e} | Purcell T1 limit {t1:.0f} us")
+        print(f" {die} die: readout error < 1% for every qubit: {MARK(worst_err < 0.01)}")
+        print(f" {die} die: Purcell T1 limit above 5 x T1 = {5 * B('T1_us'):.0f} us for every qubit (worst {worst_t1:.0f} us): {MARK(worst_t1 > 5 * B('T1_us'))}")
+    return out
 
 
 if __name__ == "__main__":
     P = s3.fmt_targets(); S1 = json.load(open("stage1_budget.json"))
     K, Hh = json.load(open("stage4_v2_K.json")), json.load(open("stage4_v2_H.json"))
     report = {"kahler": part_kahler(P, K), "hyperkahler": part_hyper(P, Hh, S1)}
-    LK, LH = lay.build_kahler(P), lay.build_hyper(P)
-    LK.build(); LH.build()
-    report["readout_kahler"] = part_readout(P, "Kähler", LK, ["K0", "K1"], B("Q_purcell"))
-    report["readout_hyperkahler"] = part_readout(P, "Hyperkähler", LH, ["H0", "H1", "H2"], B("Q_purcell"))
+    report["readout"] = part_readout_pf(P)
     json.dump(report, open("stage5_circuit.json", "w"), indent=2, default=float)
     print("wrote stage5_circuit.json")

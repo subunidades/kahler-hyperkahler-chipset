@@ -34,7 +34,7 @@ def add_filters(L, P, specs, names, rs):
         xend = sp[-1][0] if side == "L" else W - sp[-1][0]                 # work in left-side coordinates
         xa, yc = XA, Y_F - PAIR
         ftarget = v / (4 * rs[name]["f_res_GHz"] * 1e9) * 1e6                # quarter wave at the resonator frequency
-        pts = lambda xL: [(xa - RUN[name], yc), (xa, yc), (xa, 8650.), (xL, 8650.), (xL, Y_RUN + PAIR_R), (xend, Y_RUN + PAIR_R)]
+        pts = lambda xL: [(xa - RUN[name], yc), (xa, yc), (xa, 8650.), (xL, 8650.), (xL, Y_RUN + PAIR_R_K[name]), (xend, Y_RUN + PAIR_R_K[name])]
         xL = brentq(lambda x: plen(rounded(pts(x), R["bend_r"])) - ftarget, 800., xa - 120.)
         P_ = pts(xL) if side == "L" else [(W - x, y) for x, y in pts(xL)]
         sp = L.cpw(P_, f"{name}:filt", start="open", end="short")
@@ -51,7 +51,9 @@ def add_filters(L, P, specs, names, rs):
             L.strap((x, Y_F), (0, 1), 11.)
 
 
-PAIR_R_H = {"H0": 28., "H1": 30., "H2": 33.}        # centre distance between resonator and filter (wider = weaker coupling)
+LC_H = {"H2": 130.}                                   # longer side-by-side stretch where the coupling needs a fine adjustment
+PAIR_R_K = {"K0": 30., "K1": 29.}                    # same, Kähler die
+PAIR_R_H = {"H0": 28., "H1": 29., "H2": 32.}        # centre distance between resonator and filter (wider = weaker coupling)
 RUN_H = {"H0": 2040., "H1": 1860., "H2": 1710.}      # starting sizes from the Kähler measurement, refined by stage5b_check.py
 
 
@@ -63,7 +65,7 @@ def add_filters_hk(L, P, specs, rs):
     v = 2.99792458e8 / math.sqrt(B("eps_eff"))
     zones, drops = [], []
     for (name, wpf, target, X0) in specs:
-        Lg, X, Lc = s3.solve_resonator(wpf, target, X0, LC)
+        Lg, X, Lc = s3.solve_resonator(wpf, target, X0, LC_H.get(name, LC))
         sp = L.cpw(wpf(Lg, X, Lc), f"{name}:res", start="open", end="short")
         L.lengths[f"{name} resonator"] = (plen(sp), target)
         L.res_end[name] = (float(sp[-1][0]), float(sp[-2][0]))

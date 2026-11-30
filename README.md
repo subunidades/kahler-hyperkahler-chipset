@@ -41,7 +41,7 @@ A Codespace is a computer in the cloud that opens VS Code in your browser. You n
        bash run_all.sh
 
    It runs twelve Python script runs in order. `stage4_extract.py` takes about 4 to 6 minutes; the rest take a few minutes in total. Run it this way rather than file by file, because `stage3_layout.py` needs the file `stage2_targets.json` that `stage2_quantization.py` writes.
-6. **Check it worked.** A healthy run prints 188 lines containing `PASS` and none containing `FAIL`. It also prints 6 lines containing `NOT MET` at the very end. These are the Stage 5 readout-filter findings (see Stage 5 results below), not errors. To count them:
+6. **Check it worked.** A healthy run prints 185 lines containing `PASS`, and none containing `FAIL` or `NOT MET`. To count them:
 
        bash run_all.sh | grep -c FAIL
 
@@ -85,7 +85,7 @@ To run one file only: `python chipset.py`, `python stage1_budget.py`, `python st
 | `stage3b_layout.py` | **Stage 3b.** Compact re-layout of both dies from the Stage 2 targets, with the tuned values from Stage 4 built in (`TUNED_K`, `TUNED_H`). Same design-rule checks as Stage 3. Writes `kahler_die_v2.gds`, `hyperkahler_die_v2.gds`, previews and `stage3b_layout_report.json`. |
 | `stage3c_readout.py` | **Stage 5b, step 1.** Draws a separate quarter-wave Purcell filter for each readout resonator, gap-coupled to a straight readout line (no ground wall between them), and runs the design-rule checks. `python stage3c_readout.py` draws the Kähler die and `python stage3c_readout.py H` the hyperkähler die. Writes `kahler_die_v3.gds`, `hyperkahler_die_v3.gds` and a report for each. |
 | `stage5b_check.py` | **Stage 5b, step 2.** Measures, on the drawn filters of both dies, the coupling to the readout line and to the resonator, and from them the filter Q, bandwidth and resonator decay rate. Writes `stage5b_check.json`. |
-| `stage5_circuit.py` | **Stage 5.** Re-runs the circuit model with the extracted capacitances (charging energies, anharmonicity, couplings, coupler frequencies, residual ZZ, gate errors) and checks the readout filter (centre frequency, filter-to-line coupling extracted from the layout, filter Q and bandwidth, whether the resonators fit inside it). Writes `stage5_circuit.json`. |
+| `stage5_circuit.py` | **Stage 5.** Re-runs the circuit model with the extracted capacitances (charging energies, anharmonicity, couplings, coupler frequencies, residual ZZ, gate errors) and the readout (dispersive shift, readout error and Purcell limit, using the per-resonator filters measured by `stage5b_check.py`). Writes `stage5_circuit.json`. |
 | `run_all.sh` | Runs all nine in order (installs requirements first if missing). |
 | `requirements.txt` | qiskit >=1.3,<3 (tested on 1.3.0 and 2.6.2), qiskit-algorithms 0.4.0, numpy, scipy, plus gdstk, shapely and matplotlib for Stage 3. |
 | `requirements-dynamics.txt` | Optional, separate environment: Qiskit 1.3.0 + Qiskit Dynamics 0.6.0 for the transmon gate. |
@@ -100,8 +100,8 @@ To run one file only: `python chipset.py`, `python stage1_budget.py`, `python st
 | 3 | Parametric GDS and design-rule checks (`stage3_layout.py`, gdstk + shapely) | Done, 29/29 checks pass |
 | 3b | Compact re-layout of both dies (`stage3b_layout.py`) | Done, 29/29 checks pass |
 | 4 | Capacitance extraction and tuning (`stage4_extract.py`, built-in solver) | Done: every capacitance within 3.2% of the Stage 2 targets |
-| 5 | Circuit re-simulation with extracted capacitances, readout filter check (`stage5_circuit.py`) | Circuit part passes; the readout filter is NOT MET |
-| 5b | Redesign of the readout filter chain: one filter per resonator (`stage3c_readout.py`) | Done for both dies: filters drawn (design-rule checks pass) and electrically checked (all five filters Q 40; resonator decay rates 1.1-2.7 MHz against 1.51 wanted) |
+| 5 | Circuit re-simulation with extracted capacitances, readout filter check (`stage5_circuit.py`) | Passes (circuit, and readout with per-resonator filters) |
+| 5b | Redesign of the readout filter chain: one filter per resonator (`stage3c_readout.py`) | Done for both dies: filters drawn (design-rule checks pass) and electrically checked (all five filters Q 40; resonator decay rates 1.1-1.9 MHz against 1.51 wanted) |
 | 6 | Full-chip and package level (box modes, launchers, dicing) | Not started |
 | 7 | Foundry swap (J_c, spread, stack, DRC deck) and tapeout package | Needs a foundry |
 
@@ -156,11 +156,11 @@ To run one file only: `python chipset.py`, `python stage1_budget.py`, `python st
 - The Kähler direct qubit-qubit coupling is 10.1 MHz, not the 7 MHz assumed in Stage 2, because the coupler's own capacitive path adds to it. This moves the zero-coupling point from 6.11 to 5.56 GHz and the CZ point from 5.35 to 5.18 GHz, which is still comfortably inside the coupler's range. Idle ZZ is -0.09 MHz.
 - Gates: Kähler CZ 2.95e-3 (Stage 1: 1.98e-3); hyperkähler CZ 2.70e-3. The hyperkähler XY exchange coherent error with an optimised gate time is 9.4e-3 against 2.3e-3 at the design values, so it is close to the 1e-2 limit and sensitive to g and α; plan on a shaped pulse.
 
-**Readout filter (NOT MET).**
-- The filter is the right length: its centre is at 6.25 GHz (Kähler) and 6.30 GHz (hyperkähler), matching the mean resonator frequency.
-- Its coupling to the input and output lines is far too weak. The 20 µm end gaps give only 0.13-0.14 fF, so the loaded filter Q would be about 1e7, not the 40 assumed in Stage 1, which needs about 71 fF per end. The filter would need long parallel-coupled sections instead of end gaps.
-- The resonators do not fit inside one filter band. They sit 200 MHz (Kähler) and 550 MHz (hyperkähler) from the filter centre, against a 78 MHz half-bandwidth at Q = 40. A single filter wide enough to cover them (Q below 15.6 and 5.7) gives Purcell T1 limits of about 280 µs and 94 µs, against the more than 500 µs wanted (Stage 1 formula, approximate).
-- Options: one Purcell filter per resonator, or cluster the readout resonators within about ±80 MHz (which changes the dispersive-shift design).
+**Readout filter.**
+- The first design, one shared filter for all resonators, did not work. Its input and output couplings were far too weak (0.13 fF where about 71 fF was needed) and the resonators sat 200-550 MHz outside its band.
+- The final design gives every resonator its own quarter-wave filter, gap-coupled to a straight readout line with no ground wall between them (`stage3c_readout.py`).
+- Measured on the drawn layout (`stage5b_check.py`): all five filters have Q = 40, the resonator decay rates are 1.1-1.9 MHz (wanted 1.51), the readout error is 0.3-1.0% (the Kähler K1 qubit is closest to the 1% limit at 0.96%), and the Purcell T1 limits run from 522 µs (hyperkähler H2, the closest to the 500 µs wanted) to over 1 ms.
+- These use a lumped model and a 3 µm extraction mesh, so a 1 µm change in a gap can move a coupling in a jump. The coupling gaps and stretches are set per resonator at the top of `stage3c_readout.py`.
 
 ## Design parameters (generic baseline)
 
@@ -197,4 +197,4 @@ Main finding: with fixed-frequency qubits the as-fabricated spread gives σ_f �
 - Gate numbers come from 3-5 level transmon models. The CZ uses a square flux pulse (no ramp, no distortion) with Lindblad T1/T2 only; crosstalk and TLS defects are not modelled, and the tunable coupler is represented only by an effective g.
 - The Monte Carlo yield criteria (reachable parking frequencies, rms disorder below `su2_tol_MHz`) are design targets chosen here, not published thresholds.
 - The capacitances in the Stage 4 results come from a built-in solver with about 5% accuracy and no package model. The resonator-to-filter coupling lengths are still starting guesses, and the filter coupling strengths, crosstalk and flux-line coupling have not been simulated. The compact layouts have not been checked in a full-wave or FEM solver.
-- Next steps: redesign the readout filter chain (Stage 5b), a full-wave or FEM check, package level, and finally the foundry swap.
+- Next steps: a full-wave or FEM check, package level, and finally the foundry swap.
