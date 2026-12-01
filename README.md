@@ -9,20 +9,295 @@ resolvent, Pauli and Hadamard.
 | **Kähler die** | 2 flux-tunable transmons, 1 coupler | Pure-state space CP³ with the Fubini–Study metric and Kähler form |
 | **Hyperkähler die** | 3 flux-tunable transmons in a triangle, SU(2)-symmetric Heisenberg coupling | Quaternion triple I, J, K from -iσ; sphere of complex structures |
 
-## Architecture
+## Architecture and diagrams
+
+All diagrams use real numbers from the verified run (generic baseline, not foundry data). Boxes in blue are code, yellow are data files, green are results, red is what is not done.
+
+### 1. Pipeline and data flow
 
 ```mermaid
 flowchart TD
-    A["Operators"] --> B["Kähler core"]
-    A --> C["Hyperkähler core"]
-    B --> D["Kähler die<br/>2 qubits"]
-    C --> E["Hyperkähler die<br/>3 qubits"]
-    D --> F["Native gates<br/>rz, sx, x, cz"]
-    E --> F
-    F --> G["Compile and verify"]
-    F --> H["Transmon gate model"]
-    G --> I["chipset_spec.json"]
-    H --> I
+    classDef code fill:#e8f0fe,stroke:#3367d6,color:#111
+    classDef data fill:#fff4d6,stroke:#c28f00,color:#111
+    classDef res fill:#e3f6e8,stroke:#2e7d32,color:#111
+    classDef todo fill:#fde8e8,stroke:#c62828,color:#111
+
+    subgraph S0["Inputs and decisions"]
+        PAR["chipset.py<br/>PARAMS: frequencies, couplings, T1 and T2, junction spread<br/>DECISIONS: all qubits and the coupler are flux-tunable"]:::code
+        OPS["kahler_hyperkahler_qiskit.py and hyperkahler_unit.py<br/>operator zoo, Kahler metric, quaternion I J K, SU2 symmetry"]:::code
+    end
+
+    subgraph S1["Stage 1: circuit level"]
+        CHP["chipset.py run<br/>Qiskit Target per die, transpile to rz sx x cz,<br/>XY exchange gate, flux-pulse CZ, disorder, yield"]:::code
+        ST1["stage1_budget.py<br/>flux noise, DRAG, readout and Purcell,<br/>per-gate error budget"]:::code
+    end
+
+    subgraph S2["Stage 2: circuit quantization"]
+        ST2["stage2_quantization.py<br/>exact EJ and EC, junction sizes,<br/>capacitance targets, coupler design, idle ZZ"]:::code
+    end
+
+    subgraph S3["Stages 3, 3b, 3c: layout"]
+        ST3["stage3_layout.py<br/>first floorplan, shared filter,<br/>design-rule checks"]:::code
+        ST3B["stage3b_layout.py<br/>compact layout, TUNED_K and TUNED_H<br/>built in"]:::code
+        ST3C["stage3c_readout.py<br/>one Purcell filter per resonator"]:::code
+    end
+
+    subgraph S4["Stage 4: extraction and tuning"]
+        ST4["stage4_extract.py<br/>built-in capacitance solver, plate check,<br/>tuning loop, resonator loading correction"]:::code
+    end
+
+    subgraph S5["Stage 5: re-simulation"]
+        ST5B["stage5b_check.py<br/>filter Q and resonator coupling<br/>measured on the drawing"]:::code
+        ST5["stage5_circuit.py<br/>circuit with extracted capacitances,<br/>readout and Purcell limit"]:::code
+    end
+
+    J0[("chipset_spec.json")]:::data
+    J1[("stage1_budget.json")]:::data
+    J2[("stage2_targets.json")]:::data
+    G1[("kahler_die.gds<br/>hyperkahler_die.gds")]:::data
+    G2[("kahler_die_v2.gds<br/>hyperkahler_die_v2.gds")]:::data
+    G3[("kahler_die_v3.gds<br/>hyperkahler_die_v3.gds")]:::data
+    J4[("stage4_v2_K.json<br/>stage4_v2_H.json<br/>kahler_die_v2_stage4.gds")]:::data
+    J5B[("stage5b_check.json")]:::data
+    J5[("stage5_circuit.json")]:::data
+
+    PAR --> CHP --> J0
+    PAR --> ST1 --> J1
+    PAR --> ST2 --> J2
+    J2 --> ST3 --> G1
+    J2 --> ST3B --> G2
+    ST3B --> ST3C --> G3
+    J2 --> ST4
+    ST3B -->|"layout builders"| ST4
+    ST4 --> J4
+    ST4 -->|"tuned values copied into the layout defaults"| ST3B
+    G3 --> ST5B --> J5B
+    J1 --> ST5
+    J2 --> ST5
+    J4 --> ST5
+    J5B --> ST5
+    ST5 --> J5
+
+    OK["Verified run: 185 PASS, 0 FAIL, 0 NOT MET<br/>every capacitance within 3.2 percent of target"]:::res
+    ST5 --> OK
+    TODO["Not done: full-wave or FEM check, foundry rules and process data,<br/>package level, joining the two dies into one chipset"]:::todo
+    OK -.-> TODO
+```
+
+### 2. Kähler die (2 qubits and a tunable coupler, 10 by 10 mm)
+
+```mermaid
+flowchart TB
+    classDef q fill:#e8f0fe,stroke:#3367d6,color:#111
+    classDef c fill:#f3e8fd,stroke:#7b1fa2,color:#111
+    classDef l fill:#fff4d6,stroke:#c28f00,color:#111
+    classDef r fill:#e3f6e8,stroke:#2e7d32,color:#111
+
+    subgraph CELL["Qubit cell near the chip centre"]
+        K0["K0 qubit<br/>park 4.85 GHz, fmax 5.0 GHz<br/>capacitance 99.5 fF, alpha about -216 MHz<br/>SQUID junctions 155 and 211 nm"]:::q
+        CP["Tunable coupler<br/>capacitance 98.1 fF, pad island<br/>zero coupling at 5.56 GHz, CZ point at 5.18 GHz<br/>coupler fmax 7.0 GHz"]:::c
+        K1["K1 qubit<br/>park 4.45 GHz, fmax 5.0 GHz<br/>capacitance 99.8 fF, alpha about -217 MHz<br/>SQUID junctions 155 and 211 nm"]:::q
+        K0 ---|"3.50 fF arm-tip capacitor<br/>g about 100 MHz"| CP
+        CP ---|"3.50 fF arm-tip capacitor<br/>g about 100 MHz"| K1
+        K0 ---|"0.291 fF direct branch<br/>g 10.1 MHz"| K1
+    end
+
+    subgraph BOT["Bottom edge: 5 launchers, 500 um apart or more"]
+        LK0XY["K0 drive port"]:::l
+        LK0Z["K0 flux port"]:::l
+        LCPZ["coupler flux port"]:::l
+        LK1Z["K1 flux port"]:::l
+        LK1XY["K1 drive port"]:::l
+    end
+    LK0XY -->|"open-ended CPW, airbridge every 700 um"| K0
+    LK0Z -->|"shorted CPW beside the SQUID"| K0
+    LCPZ -->|"shorted CPW beside the SQUID"| CP
+    LK1Z -->|"shorted CPW beside the SQUID"| K1
+    LK1XY -->|"open-ended CPW"| K1
+
+    subgraph TOP["Top of chip: readout"]
+        R0["K0 resonator<br/>6.45 GHz, 4.54 mm quarter wave<br/>qubit coupling 6.85 fF"]:::r
+        R1["K1 resonator<br/>6.05 GHz, 4.84 mm quarter wave<br/>qubit coupling 7.47 fF"]:::r
+        F0["K0 Purcell filter<br/>quarter wave, Q 40<br/>1.82 mm run beside the readout line"]:::r
+        F1["K1 Purcell filter<br/>quarter wave, Q 40<br/>1.94 mm run beside the readout line"]:::r
+        FEED["Readout line, straight, 50 ohm<br/>input launcher left edge, output launcher right edge<br/>ground straps every 700 um"]:::r
+        R0 ---|"about 1 fF, decay rate about 1.5 MHz"| F0
+        R1 ---|"about 1 fF, decay rate about 1.5 MHz"| F1
+        F0 ---|"6 um gap, no ground wall"| FEED
+        F1 ---|"6 um gap, no ground wall"| FEED
+    end
+    K0 ---|"top arm, side-coupled"| R0
+    K1 ---|"top arm, side-coupled"| R1
+```
+
+### 3. Hyperkähler die (3 qubits in a triangle, SU(2)-symmetric Heisenberg coupling)
+
+```mermaid
+flowchart TB
+    classDef q fill:#e8f0fe,stroke:#3367d6,color:#111
+    classDef l fill:#fff4d6,stroke:#c28f00,color:#111
+    classDef r fill:#e3f6e8,stroke:#2e7d32,color:#111
+    classDef b fill:#fde8e8,stroke:#c62828,color:#111
+
+    subgraph TRI["Triangle cell"]
+        H0["H0 qubit<br/>park 4.15 GHz, fmax 5.5 GHz<br/>capacitance 96.0 fF"]:::q
+        H1["H1 qubit<br/>park 4.70 GHz, fmax 5.5 GHz<br/>capacitance 94.5 fF"]:::q
+        H2["H2 qubit, apex<br/>park 5.25 GHz, fmax 5.5 GHz<br/>capacitance 96.0 fF, pad island"]:::q
+        H0 ---|"0.588 fF, g about 16 MHz at 5.0 GHz<br/>two signal airbridges over the link"| H1
+        H0 ---|"0.588 fF, g about 16 MHz"| H2
+        H1 ---|"0.593 fF, g about 16 MHz"| H2
+    end
+    OPN["Operating point: all three qubits tuned to 5.0 GHz<br/>idle ZZ at parking -0.72, -0.17, -0.96 MHz"]:::q
+    TRI -.-> OPN
+
+    subgraph BOT["Bottom edge: 6 launchers"]
+        LH0XY["H0 drive"]:::l
+        LH0Z["H0 flux"]:::l
+        LH2Z["H2 flux"]:::l
+        LH2XY["H2 drive"]:::l
+        LH1Z["H1 flux"]:::l
+        LH1XY["H1 drive"]:::l
+    end
+    LH0XY --> H0
+    LH0Z --> H0
+    LH1Z --> H1
+    LH1XY --> H1
+    LH2Z -->|"passes under the H0-H1 link on an airbridge"| H2
+    LH2XY -->|"passes under the H0-H1 link on an airbridge"| H2
+
+    subgraph TOP["Top of chip: readout, one filter per resonator"]
+        R0["H0 resonator 5.75 GHz<br/>5.13 mm, coupling 8.07 fF"]:::r
+        R1["H1 resonator 6.30 GHz<br/>4.68 mm, coupling 6.96 fF"]:::r
+        R2["H2 resonator 6.85 GHz<br/>4.31 mm, coupling 6.27 fF"]:::r
+        F0["H0 filter, Q 40, run 2.04 mm, from the left"]:::r
+        F1["H1 filter, Q 40, run 1.86 mm, from the right"]:::r
+        F2["H2 filter, Q 40, run 1.71 mm, centre gap"]:::r
+        FEED["Readout line, straight, 50 ohm, 10 mm"]:::r
+        R0 --- F0
+        R1 --- F1
+        R2 --- F2
+        F0 --- FEED
+        F1 --- FEED
+        F2 --- FEED
+    end
+    H0 --- R0
+    H1 --- R1
+    H2 --- R2
+```
+
+### 4. Readout signal path and where energy can leak
+
+```mermaid
+flowchart LR
+    classDef r fill:#e3f6e8,stroke:#2e7d32,color:#111
+    classDef q fill:#e8f0fe,stroke:#3367d6,color:#111
+    classDef x fill:#fde8e8,stroke:#c62828,color:#111
+
+    IN["Input tone<br/>at the resonator frequency"]:::r
+    LINE["Readout line<br/>50 ohm"]:::r
+    FIL["Purcell filter<br/>quarter wave, Q 40<br/>bandwidth about 150 MHz<br/>centred on its resonator"]:::r
+    RES["Readout resonator<br/>decay rate 1.1 to 1.9 MHz<br/>photon number about 10 percent of critical"]:::r
+    QB["Qubit<br/>dispersive shift chi 0.76 MHz<br/>qubit-resonator g 100 MHz"]:::q
+    OUT["Output to amplifier<br/>readout error 0.3 to 1.0 percent<br/>window 500 ns, efficiency 0.5"]:::r
+    LEAK["Direct decay through the readout line<br/>Purcell limit 522 us or more<br/>without a filter it would be about 36 us"]:::x
+
+    IN --> LINE
+    LINE -->|"gap-coupled run 1.7 to 2.0 mm"| FIL
+    FIL -->|"about 1 fF, shorted-end coupling"| RES
+    RES -->|"chi depends on qubit state"| QB
+    RES --> FIL
+    FIL --> LINE
+    LINE --> OUT
+    QB -.->|"qubit energy leaking out"| LEAK
+    FIL -.->|"filter blocks the qubit frequency"| LEAK
+```
+
+### 5. Gate level
+
+```mermaid
+flowchart TD
+    classDef g fill:#e8f0fe,stroke:#3367d6,color:#111
+    classDef n fill:#e3f6e8,stroke:#2e7d32,color:#111
+    classDef e fill:#fff4d6,stroke:#c28f00,color:#111
+
+    A["Circuit gates<br/>ry, rz, rxx, ryy, rzz, XXPlusYY"]:::g --> T["Qiskit transpile<br/>optimization level 3, checked with Operator.equiv"]:::g
+    T --> N{"Native gate set<br/>rz, sx, x, cz"}:::n
+
+    N --> RZ["rz<br/>virtual Z rotation<br/>0 ns, no error"]:::n
+    N --> SX["sx and x<br/>25 ns Gaussian pulse<br/>DRAG not needed at 25 ns<br/>error 1.5e-4 Kahler, 1.8e-4 hyperkahler"]:::n
+    N --> CZ["cz<br/>flux pulse on the 11 to 20 crossing"]:::n
+
+    subgraph KD["Kähler die"]
+        KCZ["CZ through the tunable coupler<br/>coupler at 5.18 GHz, g effective 10 MHz<br/>about 36 ns, error 2.95e-3"]:::e
+    end
+    subgraph HD["Hyperkähler die"]
+        HCZ["CZ on the fixed coupling<br/>g 16 MHz, about 23 ns<br/>error 2.70e-3"]:::e
+        XY["XY exchange gate<br/>about 16 ns with the time optimised<br/>coherent error 9.4e-3, 2.3e-3 at design values<br/>shaped pulse recommended"]:::e
+        ZZ["ZZ phase<br/>conditional phase gate"]:::e
+        PAIR["Heisenberg pair gate<br/>XY of 4 theta, then ZZ of 2 theta"]:::e
+        STEP["One Trotter step over the pairs 01, 02, 12<br/>SU2 symmetric<br/>9 CZ and fidelity about 0.96, five steps about 0.82"]:::e
+        XY --> PAIR
+        ZZ --> PAIR
+        PAIR --> STEP
+    end
+    CZ --> KCZ
+    CZ --> HCZ
+    KCZ --> M
+    STEP --> M
+    SX --> M
+    M["Dispersive readout<br/>500 ns, error 0.3 to 1.0 percent<br/>one Purcell filter per resonator"]:::n
+```
+
+### 6. Design loop: how the layout was made to match the circuit
+
+```mermaid
+flowchart LR
+    classDef s fill:#e8f0fe,stroke:#3367d6,color:#111
+    classDef d fill:#fff4d6,stroke:#c28f00,color:#111
+    classDef g fill:#e3f6e8,stroke:#2e7d32,color:#111
+    classDef b fill:#fde8e8,stroke:#c62828,color:#111
+
+    T["Stage 2 targets<br/>qubit 97 fF, coupler 100 fF,<br/>couplers 3.46, 0.293, 0.578 fF,<br/>resonator couplers 6 to 8 fF"]:::d
+    L1["First floorplan<br/>1.5 to 4.2 mm of conductor per qubit"]:::s
+    X1["Extraction finds<br/>265, 175 and 195 to 211 fF<br/>2.7 times over budget"]:::b
+    L2["Compact layout<br/>islands 640 to 960 um apart,<br/>coupling through arm tips"]:::s
+    LOOP["Tuning loop<br/>1 couplings: gaps, heads, coupling lengths<br/>2 capacitance: spare arm, pads<br/>3 repeat both once or twice<br/>keeps the best iteration"]:::s
+    R1["Result: every capacitance<br/>within 3.2 percent"]:::g
+    SH["Shared readout filter<br/>coupling 0.13 fF instead of 71 fF,<br/>resonators outside its band"]:::b
+    PF["One filter per resonator<br/>gap-coupled, no ground wall,<br/>sized from measured coupling"]:::s
+    R2["Result: Q 40 for all five filters,<br/>Purcell limit 522 us or more"]:::g
+
+    T --> L1 --> X1 --> L2 --> LOOP --> R1
+    R1 --> SH --> PF --> R2
+    LOOP -->|"final values copied into layout defaults"| L2
+    T -.->|"targets"| LOOP
+```
+
+### 7. Chip layers and design rules used
+
+```mermaid
+flowchart LR
+    classDef l fill:#e8f0fe,stroke:#3367d6,color:#111
+    classDef r fill:#fff4d6,stroke:#c28f00,color:#111
+
+    subgraph LAY["GDS layers, 1 nm grid, 10 by 10 mm per die"]
+        L1["layer 1<br/>metal: ground, islands, lines"]:::l
+        L2["layer 2<br/>junction electrodes, first"]:::l
+        L3["layer 3<br/>junction electrodes, second"]:::l
+        L4["layer 4<br/>airbridge landing pads"]:::l
+        L5["layer 5<br/>airbridge spans"]:::l
+        L6["layer 6<br/>chip outline"]:::l
+        L10["layer 10<br/>text label"]:::l
+    end
+    subgraph RULES["Generic rules checked on every layout - not a foundry's"]
+        R1["metal width 4 um or more<br/>gap width 4 um or more"]:::r
+        R2["different nets 8 um apart or more<br/>except deliberate coupling gaps"]:::r
+        R3["ground plane one connected region<br/>landing pads on ground, span 150 um or less"]:::r
+        R4["CPW 10 um centre, 6 um gap, bend radius 40 um or more<br/>launchers 500 um apart or more"]:::r
+        R5["junction stripes 0.1 to 0.4 um<br/>overlap areas equal the Stage 2 targets"]:::r
+        R6["resonator and filter lengths within 0.2 percent<br/>islands 150 um inside the chip edge"]:::r
+    end
+    LAY --> RULES
 ```
 
 ## Run it on GitHub Codespaces
