@@ -461,6 +461,60 @@ Main finding: with fixed-frequency qubits the as-fabricated spread gives σ_f �
   hyperkähler manifold needs (three complex structures I, J, K with IJ = K).
 - The hyperkähler die realises the SU(2) symmetry with native gates: XY exchange plus a ZZ phase.
 
+## Foundry swap checklist
+
+Everything below is a placeholder until you have a foundry's data. Replace the numbers, re-run, and read the `PASS`, `FAIL` and `NOT MET` lines. After any change in this list, run `bash run_all.sh` (about 10 to 12 minutes) and check for 185 `PASS` lines and no `FAIL` or `NOT MET`.
+
+### 1. Numbers to replace (all in `chipset.py`, in the `PARAMS` block at the top)
+
+| Quantity | Placeholder now | Key in `PARAMS` | What it affects |
+|---|---|---|---|
+| Junction critical-current density | 0.5 µA/µm² | `Jc_uA_per_um2` | Junction sizes (Stage 2), junction drawing and its checks (Stages 3, 3b, 3c) |
+| Junction resistance spread | 1.5% as made, 0.2% after trimming | `sigma_R_untrimmed`, `sigma_R_trimmed` | Yield estimate (`chipset.py`) |
+| Qubit lifetime and dephasing | T1 100 µs, T2 80 µs | `T1_us`, `T2_us` | Gate and readout errors (Stages 1 and 5), charge-dispersion limit (Stage 2) |
+| Flux noise | 2 µΦ0/√Hz at 1 Hz | `A_phi_uPhi0` | Dephasing off the sweet spot (Stage 1) |
+| Substrate effective permittivity | 6.45 (silicon) | `eps_eff` | Resonator and filter lengths (Stages 2, 3b, 3c), the capacitance solver (Stage 4) |
+| CPW capacitance per length | 0.16 fF/µm | `cpw_C_fF_per_um` | Starting resonator coupling (Stage 2). Stage 4 recomputes it from the geometry. |
+| SQUID asymmetry | 0.3 | `squid_d` | Flux response and junction sizes (Stages 1, 2) |
+| Flux calibration accuracy | 0.5 MHz | `sigma_cal_MHz` | Hyperkähler yield (`chipset.py`) |
+| Amplifier quantum efficiency | 0.5 (needs a parametric amplifier) | `eta` | Readout error (Stages 1 and 5) |
+
+### 2. Layout rules and geometry to replace (in `stage3_layout.py`)
+
+| Item | Placeholder now | Where |
+|---|---|---|
+| Design rules | Metal width 4 µm, gap 4 µm, different nets 8 µm apart, bend radius 50 µm drawn (40 µm checked), edge keep-out 150 µm, junction stripes 0.1 to 0.4 µm | The `R` dictionary at the top |
+| CPW size | 10 µm centre, 6 µm gap | `cpw_w`, `cpw_g` in `R` |
+| Airbridge | 24 µm pads, 10 µm span, up to 150 µm long | `strap_pad`, `strap_span_w`, `strap_max_span` in `R` |
+| Chip size | 10 by 10 mm | `W` and `H` |
+| Launcher shape | 200 µm pad, 100 µm gap, 300 µm taper | `Layout.launcher` |
+| Junction drawing | An idealised overlap of two strips (square junctions) | `Layout.squid`. Replace with your foundry's junction design (shadow-evaporation bridge or overlap). |
+| Layer numbers | 1 metal, 2 and 3 junctions, 4 and 5 airbridge, 6 outline, 10 text | `to_gds` |
+| Starting coupling per length | 0.08 fF/µm | `CPL`. Only a starting guess; Stage 4 tunes it. |
+
+### 3. If the checks stop passing: re-tune
+
+1. Delete any `stage4_ckpt_*.json` files and run `python stage4_extract.py`. It tunes the arm lengths, coupling gaps and resonator coupling lengths again, starting from the values built into `stage3b_layout.py`.
+2. Copy the final values from `stage4_v2_K.json` and `stage4_v2_H.json` (the `tune` entry in each) into `TUNED_K` and `TUNED_H` near the top of `stage3b_layout.py`.
+3. If the readout filters stop meeting their targets, run `python stage5b_check.py`. The `run_needed_um` entry in `stage5b_check.json` gives the readout-line run each filter needs. Set `RUN`, `RUN_H`, `PAIR_R_K`, `PAIR_R_H` and `LC_H` at the top of `stage3c_readout.py` accordingly.
+4. Run `bash run_all.sh` again.
+
+### 4. What to ask the foundry for
+
+- Layer table and design-rule deck, normally a KLayout or Calibre file. This README's checks are generic and are not a substitute for it.
+- Junction process data: critical-current density, area-to-current relation, junction-to-junction spread, and the supported junction and SQUID design.
+- Airbridge process rules, if they offer it.
+- Wafer stack: substrate thickness, resistivity, metal thickness, and any backside metal.
+- Measured coherence (T1, T2, flux noise) on their process.
+- Dicing, bond-pad and launcher standards, plus alignment marks and test structures they require.
+
+### 5. Known gaps in the layouts
+
+- No foundry-format labels, fill, dicing streets, test structures, or bandage layer.
+- Only simple cross-shaped alignment marks.
+- The two dies are separate files, not one chipset.
+- Capacitances and filter couplings come from this repository's own solver and a lumped model, accurate to about 5%, with no package model. A full-wave or FEM check is still needed.
+
 ## Status and caveats
 
 - Simulation and design model plus a first-pass generic-rule layout (GDS). **Not EM-verified, not foundry DRC-clean**, and nothing has been fabricated;
