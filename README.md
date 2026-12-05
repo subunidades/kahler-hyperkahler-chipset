@@ -72,15 +72,17 @@ flowchart TD
     ST4 --> J4
     ST4 -->|"tuned values copied into the layout defaults"| ST3B
     G3 --> ST5B --> J5B
+    G3 --> ST6["stage6_chipset.py<br/>both final dies side by side<br/>wafer frame and labels"]:::code
+    ST6 --> CH[("chipset_v3.gds<br/>chipset_v3.png")]:::data
     J1 --> ST5
     J2 --> ST5
     J4 --> ST5
     J5B --> ST5
     ST5 --> J5
 
-    OK["Verified run: 185 PASS, 0 FAIL, 0 NOT MET<br/>every capacitance within 3.2 percent of target"]:::res
+    OK["Verified run: 188 PASS, 0 FAIL, 0 NOT MET<br/>every capacitance within 3.2 percent of target"]:::res
     ST5 --> OK
-    TODO["Not done: full-wave or FEM check, foundry rules and process data,<br/>package level, joining the two dies into one chipset"]:::todo
+    TODO["Not done: full-wave or FEM check, foundry rules and process data,<br/>package or board design"]:::todo
     OK -.-> TODO
 ```
 
@@ -315,13 +317,13 @@ A Codespace is a computer in the cloud that opens VS Code in your browser. You n
 
        bash run_all.sh
 
-   It runs twelve Python script runs in order. `stage4_extract.py` takes about 4 to 6 minutes; the rest take a few minutes in total. Run it this way rather than file by file, because `stage3_layout.py` needs the file `stage2_targets.json` that `stage2_quantization.py` writes.
-6. **Check it worked.** A healthy run prints 185 lines containing `PASS`, and none containing `FAIL` or `NOT MET`. To count them:
+   It runs thirteen Python script runs in order. `stage4_extract.py` takes about 4 to 6 minutes; the rest take a few minutes in total. Run it this way rather than file by file, because `stage3_layout.py` needs the file `stage2_targets.json` that `stage2_quantization.py` writes.
+6. **Check it worked.** A healthy run prints 188 lines containing `PASS`, and none containing `FAIL` or `NOT MET`. To count them:
 
        bash run_all.sh | grep -c FAIL
 
    This should print `0`.
-7. **Get the results.** The run creates these files in the repository folder: `chipset_spec.json`, `stage1_budget.json`, `stage2_targets.json`, `stage3_layout_report.json`, `stage3b_layout_report.json`, `stage4_v2_extracted.json`, `stage4_v2_K.json`, `stage4_v2_H.json`, `stage5_circuit.json`, `stage3c_kahler_layout_report.json`, `stage3c_hyperkahler_layout_report.json`, `kahler_die_v3.gds`, `hyperkahler_die_v3.gds` (per-resonator filters), the layout files `kahler_die.gds` and `hyperkahler_die.gds` (first floorplan) and `kahler_die_v2.gds`, `hyperkahler_die_v2.gds`, `kahler_die_v2_stage4.gds`, `hyperkahler_die_v2_stage4.gds` (compact layout), and `.png` previews. `stage4_ckpt_*.json` are progress files and can be ignored. Click a `.png` in the Explorer panel on the left to view it. To download a file, right-click it and choose **Download**. To open a `.gds` file you need a layout viewer such as KLayout (free), on your own computer.
+7. **Get the results.** The run creates these files in the repository folder: `chipset_spec.json`, `stage1_budget.json`, `stage2_targets.json`, `stage3_layout_report.json`, `stage3b_layout_report.json`, `stage4_v2_extracted.json`, `stage4_v2_K.json`, `stage4_v2_H.json`, `stage5_circuit.json`, `stage3c_kahler_layout_report.json`, `stage3c_hyperkahler_layout_report.json`, `kahler_die_v3.gds`, `hyperkahler_die_v3.gds` (per-resonator filters), `chipset_v3.gds` (both dies in one file), the layout files `kahler_die.gds` and `hyperkahler_die.gds` (first floorplan) and `kahler_die_v2.gds`, `hyperkahler_die_v2.gds`, `kahler_die_v2_stage4.gds`, `hyperkahler_die_v2_stage4.gds` (compact layout), and `.png` previews. `stage4_ckpt_*.json` are progress files and can be ignored. Click a `.png` in the Explorer panel on the left to view it. To download a file, right-click it and choose **Download**. To open a `.gds` file you need a layout viewer such as KLayout (free), on your own computer.
 8. **Save your results (optional).** In the terminal run:
 
        git add -A
@@ -361,7 +363,8 @@ To run one file only: `python chipset.py`, `python stage1_budget.py`, `python st
 | `stage3c_readout.py` | **Stage 5b, step 1.** Draws a separate quarter-wave Purcell filter for each readout resonator, gap-coupled to a straight readout line (no ground wall between them), and runs the design-rule checks. `python stage3c_readout.py` draws the Kähler die and `python stage3c_readout.py H` the hyperkähler die. Writes `kahler_die_v3.gds`, `hyperkahler_die_v3.gds` and a report for each. |
 | `stage5b_check.py` | **Stage 5b, step 2.** Measures, on the drawn filters of both dies, the coupling to the readout line and to the resonator, and from them the filter Q, bandwidth and resonator decay rate. Writes `stage5b_check.json`. |
 | `stage5_circuit.py` | **Stage 5.** Re-runs the circuit model with the extracted capacitances (charging energies, anharmonicity, couplings, coupler frequencies, residual ZZ, gate errors) and the readout (dispersive shift, readout error and Purcell limit, using the per-resonator filters measured by `stage5b_check.py`). Writes `stage5_circuit.json`. |
-| `run_all.sh` | Runs all nine in order (installs requirements first if missing). |
+| `stage6_chipset.py` | **Stage 6.** Places the two final dies (`kahler_die_v3.gds`, `hyperkahler_die_v3.gds`) side by side in one file with a wafer frame and labels, then reads it back and checks it. Writes `chipset_v3.gds` and `chipset_v3.png`. |
+| `run_all.sh` | Runs all thirteen in order (installs requirements first if missing). |
 | `requirements.txt` | qiskit >=1.3,<3 (tested on 1.3.0 and 2.6.2), qiskit-algorithms 0.4.0, numpy, scipy, plus gdstk, shapely and matplotlib for Stage 3. |
 | `requirements-dynamics.txt` | Optional, separate environment: Qiskit 1.3.0 + Qiskit Dynamics 0.6.0 for the transmon gate. |
 
@@ -377,8 +380,9 @@ To run one file only: `python chipset.py`, `python stage1_budget.py`, `python st
 | 4 | Capacitance extraction and tuning (`stage4_extract.py`, built-in solver) | Done: every capacitance within 3.2% of the Stage 2 targets |
 | 5 | Circuit re-simulation with extracted capacitances, readout filter check (`stage5_circuit.py`) | Passes (circuit, and readout with per-resonator filters) |
 | 5b | Redesign of the readout filter chain: one filter per resonator (`stage3c_readout.py`) | Done for both dies: filters drawn (design-rule checks pass) and electrically checked (all five filters Q 40; resonator decay rates 1.1-1.9 MHz against 1.51 wanted) |
-| 6 | Full-chip and package level (box modes, launchers, dicing) | Not started |
-| 7 | Foundry swap (J_c, spread, stack, DRC deck) and tapeout package | Needs a foundry |
+| 6 | Both final dies in one layout file (`stage6_chipset.py`) | Done, 3 checks pass |
+| 7 | Package and board level (box modes, launchers, dicing) | Not started |
+| 8 | Foundry swap (J_c, spread, stack, DRC deck) and tapeout package | Needs a foundry |
 
 ### Stage 1 results (generic baseline, not measured)
 
@@ -463,7 +467,7 @@ Main finding: with fixed-frequency qubits the as-fabricated spread gives σ_f �
 
 ## Foundry swap checklist
 
-Everything below is a placeholder until you have a foundry's data. Replace the numbers, re-run, and read the `PASS`, `FAIL` and `NOT MET` lines. After any change in this list, run `bash run_all.sh` (about 10 to 12 minutes) and check for 185 `PASS` lines and no `FAIL` or `NOT MET`.
+Everything below is a placeholder until you have a foundry's data. Replace the numbers, re-run, and read the `PASS`, `FAIL` and `NOT MET` lines. After any change in this list, run `bash run_all.sh` (about 10 to 12 minutes) and check for 188 `PASS` lines and no `FAIL` or `NOT MET`.
 
 ### 1. Numbers to replace (all in `chipset.py`, in the `PARAMS` block at the top)
 
@@ -512,7 +516,7 @@ Everything below is a placeholder until you have a foundry's data. Replace the n
 
 - No foundry-format labels, fill, dicing streets, test structures, or bandage layer.
 - Only simple cross-shaped alignment marks.
-- The two dies are separate files, not one chipset.
+- `chipset_v3.gds` places the two dies side by side with a wafer frame. It is not a package or board design.
 - Capacitances and filter couplings come from this repository's own solver and a lumped model, accurate to about 5%, with no package model. A full-wave or FEM check is still needed.
 
 ## Status and caveats
